@@ -37,22 +37,41 @@
     (escribir "avisos.txt" carpeta
               (lambda (flujo) (format flujo "~{~a~%~}" mensajes)))))
 
-(defun ejecutar (clase parametros semilla carpeta)
-  "Ejecuta el programa de la estrategia CLASE en CARPETA. Devuelve t si terminó bien."
-  (let* ((archivo (format nil "~a.py" (estrategia-nombre (make-instance clase))))
-         (argumentos (list* "-X" "utf8" archivo "--semilla" (princ-to-string semilla)
-                            (loop for (clave valor) on parametros by #'cddr
-                                  collect (format nil "--~(~a~)" (symbol-name clave))
-                                  collect (valor-de-argumento valor))))
-         (proceso (progn (format t "python ~{~a~^ ~}~%" (rest (rest argumentos)))
+(defun lanzar (nombre argumentos carpeta)
+  "Ejecuta NOMBRE con ARGUMENTOS en CARPETA, con -X utf8. Devuelve t si terminó bien."
+  (let* ((completos (list* "-X" "utf8" nombre argumentos))
+         (proceso (progn (format t "python ~{~a~^ ~}~%" (rest (rest completos)))
                          (finish-output)
-                         (sb-ext:run-program "python" argumentos :search t :directory (namestring carpeta)
+                         (sb-ext:run-program "python" completos :search t :directory (namestring carpeta)
                                                                  :output t :error t))))
-    (or (zerop (sb-ext:process-exit-code proceso))
+    (zerop (sb-ext:process-exit-code proceso))))
+
+(defun ejecutar (clase parametros semilla carpeta)
+  "Ejecuta el programa de la estrategia CLASE en CARPETA, con la SEMILLA. Devuelve t si terminó bien."
+  (let ((archivo (format nil "~a.py" (estrategia-nombre (make-instance clase))))
+        (argumentos (list* "--semilla" (princ-to-string semilla)
+                           (loop for (clave valor) on parametros by #'cddr
+                                 collect (format nil "--~(~a~)" (symbol-name clave))
+                                 collect (valor-de-argumento valor)))))
+    (or (lanzar archivo argumentos carpeta)
         (progn (format t "~a con la semilla ~a terminó mal~%" archivo semilla) nil))))
 
+(defun corridas-de (carpeta)
+  "Devuelve los nombres de los archivos de CARPETA/corridas/."
+  (mapcar #'file-namestring (directory (merge-pathnames "corridas/*.json" carpeta))))
+
+(defun exportar-corridas (carpeta antes)
+  "Lanza el exportador en CARPETA. Con ANTES, solo las corridas nuevas desde entonces; si no, todas las que falten.
+Devuelve t si terminó bien."
+  (let ((argumentos (and antes
+                         (mapcar (lambda (nombre) (format nil "corridas/~a" nombre))
+                                 (set-difference (corridas-de carpeta) antes :test #'string=)))))
+    (or (lanzar "exportar_xlsx.py" argumentos carpeta)
+        (progn (format t "exportar_xlsx.py terminó mal~%") nil))))
+
 (defun generar-dominio (nombre pedido destinos estrategias dominios salida)
-  "Genera el dominio NOMBRE y, si PEDIDO lo dice, ejecuta sus estrategias. Devuelve t si todo terminó bien."
+  "Genera el dominio NOMBRE y, si PEDIDO lo dice, ejecuta sus estrategias y exporta sus corridas.
+Devuelve t si todo terminó bien."
   (let ((ruta (merge-pathnames (format nil "~a/dominio.lisp" nombre) dominios))
         (carpeta (merge-pathnames (format nil "~a/" nombre) salida)))
     (unless (probe-file ruta)
@@ -64,12 +83,18 @@
                                                     estrategias)
                                :anotaciones (cargar-anotaciones ruta))
       (format t "~a: ~a~%" nombre (namestring carpeta)))
-    (or (not (getf pedido :ejecutar))
-        (let ((bien t))
-          (dolist (estrategia estrategias bien)
-            (dolist (semilla (or (getf pedido :semillas) '(0)))
-              (unless (ejecutar (first estrategia) (rest estrategia) semilla (carpeta-de 'python carpeta))
-                (setf bien nil))))))))
+    (let* ((python (carpeta-de 'python carpeta))
+           (hay-python (or estrategias (member 'python destinos)))
+           (antes (and (getf pedido :exportar) hay-python (corridas-de python)))
+           (bien (or (not (getf pedido :ejecutar))
+                     (let ((bien t))
+                       (dolist (estrategia estrategias bien)
+                         (dolist (semilla (or (getf pedido :semillas) '(0)))
+                           (unless (ejecutar (first estrategia) (rest estrategia) semilla python)
+                             (setf bien nil))))))))
+      (and bien
+           (or (not (getf pedido :exportar)) (not hay-python)
+               (exportar-corridas python (and (getf pedido :ejecutar) antes)))))))
 
 (defun dominios-de (pedido dominios)
   "Devuelve los dominios de PEDIDO o, si no nombra ninguno, todas las carpetas de DOMINIOS."

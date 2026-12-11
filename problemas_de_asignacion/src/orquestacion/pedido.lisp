@@ -1,9 +1,9 @@
 (in-package :orquestacion)
 
-;; Un pedido es una lista de propiedades: (:dominios :destinos :estrategias :semillas :ejecutar).
-;; Cada estrategia es (nombre :parametro valor ...). Lo que falta significa todo, o no ejecutar.
+;; Un pedido es una lista de propiedades: (:dominios :destinos :estrategias :semillas :ejecutar :exportar).
+;; Cada estrategia es (nombre :parametro valor ...). Lo que falta significa todo, o no ejecutar ni exportar.
 
-(defparameter *opciones* '(:destinos :estrategias :semillas :ejecutar)
+(defparameter *opciones* '(:destinos :estrategias :semillas :ejecutar :exportar)
   "Las opciones de la línea de comandos, sin los dos guiones.")
 
 (defun nombre-de-opcion (clave)
@@ -46,6 +46,10 @@
                         (when valores
                           (rechazar "--ejecutar no lleva valores: ~{~a~^ ~}" valores))
                         (list :ejecutar t))
+                       ((eq clave :exportar)
+                        (when valores
+                          (rechazar "--exportar no lleva valores: ~{~a~^ ~}" valores))
+                        (list :exportar t))
                        ((null valores)
                         (rechazar "~a necesita al menos un valor" (nombre-de-opcion clave)))
                        ((eq clave :semillas)
@@ -54,7 +58,7 @@
                         (list :estrategias (mapcar #'list valores)))
                        (t (list clave valores))))))
 
-(defparameter *claves-del-archivo* '(:dominio :destinos :estrategias :semillas :ejecutar))
+(defparameter *claves-del-archivo* '(:dominio :destinos :estrategias :semillas :ejecutar :exportar))
 
 (defun nombre-p (valor)
   "Dice si VALOR puede nombrar un dominio, un destino o una estrategia."
@@ -91,7 +95,7 @@
     (loop for clave in forma by #'cddr
           unless (member clave *claves-del-archivo*)
             do (rechazar "~a: clave desconocida ~s. Las que hay: ~{~s~^ ~}" ruta clave *claves-del-archivo*))
-    (destructuring-bind (&key dominio destinos estrategias semillas ejecutar) forma
+    (destructuring-bind (&key dominio destinos estrategias semillas ejecutar exportar) forma
       (unless (nombre-p dominio)
         (rechazar "~a: :dominio tiene que ser un nombre" ruta))
       (unless (and (listp destinos) (every #'nombre-p destinos))
@@ -113,4 +117,5 @@
                                      (cons (texto-de-nombre (first estrategia)) (rest estrategia))))
                                  estrategias)
             :semillas (semillas-de semillas ruta)
-            :ejecutar (and ejecutar t)))))
+            :ejecutar (and ejecutar t)
+            :exportar (and exportar t)))))

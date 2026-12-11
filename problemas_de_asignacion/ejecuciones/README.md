@@ -16,6 +16,7 @@ sbcl --script generar.lisp --archivo ejecuciones/seder.lisp
 | `--destinos` | `python`, `matematica`, `verbalizador`. |
 | `--estrategias` | `genetico`, `busqueda-local`, `goloso`, `reparacion-tabu`. Sin nombrarlas van todas, pero solo si se genera `python`. Nombrar una trae `python` aunque no se pida, porque su programa importa `modelo.py`. Solo se escriben y se ejecutan las que se nombran: los programas de las demás no se tocan. |
 | `--ejecutar` | Además de generar, ejecuta cada estrategia con cada semilla, una tras otra. Sin esta opción solo se genera. |
+| `--exportar` | Lanza `exportar_xlsx.py` al terminar el dominio: con `--ejecutar`, solo con las corridas que se acaban de crear; sin él, con las que aún no tienen libro en `corridas/`. |
 | `--semillas` | Las semillas de las corridas. Si no se nombra ninguna, se usa la 0. |
 | `--archivo` | Lee el pedido de un archivo. Va sola: no se mezcla con las demás opciones. |
 
@@ -31,7 +32,8 @@ Un archivo de esta carpeta guarda un pedido para repetirlo igual. Es una lista d
  :estrategias ((genetico :generaciones 100)
                (busqueda-local :tiempo 30))
  :semillas (0 1 2)
- :ejecutar t)
+ :ejecutar t
+ :exportar t)
 ```
 
 Las claves son las de la línea de comandos, con `:dominio` obligatorio. Cada estrategia es un nombre o una lista con su nombre y sus parámetros, que son los argumentos de su programa sin `--semilla`. Los parámetros solo valen con `:ejecutar t`, porque se pasan al programa al ejecutarlo: el programa generado tiene siempre los valores por defecto. Un parámetro que la estrategia no tiene da un error antes de generar nada.
@@ -47,7 +49,9 @@ salida/<dominio>/
 │   ├── busqueda_local.py
 │   ├── goloso.py
 │   ├── reparacion_tabu.py
+│   ├── exportar_xlsx.py
 │   └── corridas/              un JSON por corrida
+├── exportacion/                un .xlsx por corrida exportada
 ├── matematica/modelo.tex
 └── verbalizador/descripcion.md
 ```
@@ -126,6 +130,18 @@ Cada arranque construye un horario con la pasada del goloso y lo repara: primero
 Antes de buscar compara, por cada clave, las filas que la tienen con las celdas que alcanzan. Si alguna no cabe, construye un horario y termina con `infactible`.
 
 Su JSON no tiene `costo`, `individuos` ni `filas_forzadas`. `motivo_de_parada` es `optimo`, `maximo` o `infactible`. `iteraciones` son los pasos, `arranques` los que hizo, y `evaluaciones` los horarios enteros evaluados: uno por arranque y el del resultado. `certificado` da las claves con holgura 0 o negativa, y `mejoras`, el arranque, el paso, los segundos y las duras y blandas cada vez que mejora el mejor horario visto.
+
+## El exportador
+
+`exportar_xlsx.py` no sabe nada del dominio: lee una corrida de `corridas/`, rehace su horario con `modelo.crear_horario` y localiza cada incumplimiento evaluando la restricción solo sobre las filas que comparten una casilla de `modelo.OCUPACIONES`. Una restricción sin casillas, como un minimax, se queda con el valor sin localizar. Escribe `../exportacion/<corrida>.xlsx` con tres hojas: Resumen, Horario (coloreada) e Incumplimientos. Rechaza una corrida cuyos `valores` no den lo que calcula `evaluar` con el `modelo.py` actual.
+
+```bash
+cd salida/seder/python
+python exportar_xlsx.py                          # las de corridas/ sin libro
+python exportar_xlsx.py corridas/<corrida>.json   # una en concreto
+```
+
+Necesita openpyxl (`pip install openpyxl`); sin ella, lo dice y termina con código 1.
 
 ## Lo que guarda una corrida
 

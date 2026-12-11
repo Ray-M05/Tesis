@@ -13,8 +13,27 @@ Reimplementación por capas del DSL de problemas de asignación con restriccione
 | 3. Emisión | `src/emision/` | un destino por lenguaje: Python, LaTeX y prosa en español | **completada** |
 | 4. Estrategias | `src/estrategias/` | cómo se busca la solución: genético, búsqueda local y goloso | **completada** |
 | 5. Orquestación | `src/orquestacion/` | qué se genera, en qué orden y dónde, y su ejecución | **completada** |
+| 6. Exportación | `src/exportacion/` | el libro de Excel que marca, en la solución final, los incumplimientos de cada restricción | **completada** |
 
 Las carpetas se crean en la etapa que las llena.
+
+## Etapa 6: la exportación
+
+`exportar_xlsx.py` sale siempre junto a `modelo.py`, sin tocar ningún dominio: evalúa la solución final por las casillas de `modelo.OCUPACIONES`, así que localiza cada incumplimiento sin cambiar la emisión. Se lanza con `--exportar`, antes o además de `--ejecutar`:
+
+```bash
+sbcl --script generar.lisp saul --estrategias goloso --ejecutar --exportar   # ejecuta y exporta las corridas nuevas
+sbcl --script generar.lisp saul --exportar                                   # exporta las que aún no tienen libro
+```
+
+También se puede lanzar a mano, desde `salida/<dominio>/python/`:
+
+```bash
+python exportar_xlsx.py                           # las de corridas/ sin libro
+python exportar_xlsx.py corridas/<corrida>.json    # una en concreto
+```
+
+El libro queda en `salida/<dominio>/exportacion/<corrida>.xlsx`, con tres hojas: Resumen (el valor de cada restricción y, si no se pudo localizar, por qué), Horario (coloreada: roja si una fila incumple una dura, amarilla si solo blandas) e Incumplimientos (una fila por grupo de filas que incumple, con su aporte). Una corrida cuyos valores no corresponden al `modelo.py` actual se rechaza.
 
 ## Etapa 5: la orquestación
 
@@ -32,7 +51,9 @@ Cada destino queda en su carpeta, y los avisos del análisis se imprimen y se gu
 ```
 salida/<dominio>/
 ├── avisos.txt
-├── python/          modelo.py, genetico.py, busqueda_local.py, goloso.py y corridas/
+├── python/          modelo.py, genetico.py, busqueda_local.py, goloso.py, reparacion_tabu.py,
+│                    exportar_xlsx.py y corridas/
+├── exportacion/     un .xlsx por corrida exportada
 ├── matematica/      modelo.tex
 └── verbalizador/    descripcion.md
 ```

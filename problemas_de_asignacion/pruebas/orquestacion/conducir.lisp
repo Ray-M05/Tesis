@@ -8,23 +8,23 @@
 (con-carpeta (salida)
   (assert (conducir-en salida '(:dominios ("tv") :estrategias (("genetico")))))
   (assert (equal (archivos-de salida)
-                 '("tv/avisos.txt" "tv/matematica/modelo.tex" "tv/python/genetico.py"
-                   "tv/python/modelo.py" "tv/verbalizador/descripcion.md"))))
+                 '("tv/avisos.txt" "tv/matematica/modelo.tex" "tv/python/exportar_xlsx.py"
+                   "tv/python/genetico.py" "tv/python/modelo.py" "tv/verbalizador/descripcion.md"))))
 
 ;; Una estrategia sin python pedido trae python, porque importa modelo.py.
 (con-carpeta (salida)
   (assert (conducir-en salida '(:dominios ("tv") :destinos ("matematica") :estrategias (("genetico")))))
   (assert (equal (archivos-de salida)
-                 '("tv/avisos.txt" "tv/matematica/modelo.tex" "tv/python/genetico.py"
-                   "tv/python/modelo.py"))))
+                 '("tv/avisos.txt" "tv/matematica/modelo.tex" "tv/python/exportar_xlsx.py"
+                   "tv/python/genetico.py" "tv/python/modelo.py"))))
 
 ;; Sin nombrar nada: los tres destinos y los cuatro programas. Al regenerar, corridas/ se conserva.
 (con-carpeta (salida)
   (assert (conducir-en salida '(:dominios ("tv"))))
   (assert (equal (archivos-de salida)
                  '("tv/avisos.txt" "tv/matematica/modelo.tex" "tv/python/busqueda_local.py"
-                   "tv/python/genetico.py" "tv/python/goloso.py" "tv/python/modelo.py"
-                   "tv/python/reparacion_tabu.py" "tv/verbalizador/descripcion.md")))
+                   "tv/python/exportar_xlsx.py" "tv/python/genetico.py" "tv/python/goloso.py"
+                   "tv/python/modelo.py" "tv/python/reparacion_tabu.py" "tv/verbalizador/descripcion.md")))
   (let ((guardada (merge-pathnames "tv/python/corridas/guardada.json" salida)))
     (escribir-texto guardada "{}")
     (assert (conducir-en salida '(:dominios ("tv"))))

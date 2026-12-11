@@ -13,7 +13,8 @@
                    "estrategias/utiles" "estrategias/completitud" "estrategias/comunes"
                    "estrategias/genetico" "estrategias/busqueda-local" "estrategias/goloso"
                    "estrategias/reparacion-tabu"
-                   "orquestacion/utiles" "orquestacion/pedido" "orquestacion/conducir"))
+                   "orquestacion/utiles" "orquestacion/pedido" "orquestacion/conducir"
+                   "exportacion/utiles" "exportacion/localizar" "exportacion/xlsx"))
   (load (merge-pathnames (concatenate 'string archivo ".lisp") *pruebas*)
         :external-format :utf-8)
   (format t "ok ~a~%" archivo))

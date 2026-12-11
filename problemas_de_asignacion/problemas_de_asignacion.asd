@@ -62,6 +62,10 @@
                     :components ((:file "python")))
                    (:module "reparacion-tabu"
                     :components ((:file "python")))))
+     (:module "exportacion"
+      :serial t
+      :components ((:file "exportacion")
+                   (:static-file "exportar_xlsx.py")))
      (:module "orquestacion"
       :serial t
       :components ((:file "cargar")

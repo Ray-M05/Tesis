@@ -49,10 +49,10 @@
                                          :ejecutar t)")
                  '(:dominios ("saul") :destinos ("python")
                    :estrategias (("busqueda-local") ("genetico" :poblacion 200))
-                   :semillas (3) :ejecutar t))
+                   :semillas (3) :ejecutar t :exportar nil))
           () "archivo bien escrito")
   (assert (equal (archivo-con carpeta "(:dominio \"tv\")")
-                 '(:dominios ("tv") :destinos nil :estrategias nil :semillas nil :ejecutar nil)))
+                 '(:dominios ("tv") :destinos nil :estrategias nil :semillas nil :ejecutar nil :exportar nil)))
   ;; Se lee sin evaluar.
   (rechaza (lambda () (archivo-con carpeta "(:dominio #.(cl:progn (cl:setf pruebas-orquestacion::*evaluado* cl:t) \"tv\"))"))
            "no se puede leer")

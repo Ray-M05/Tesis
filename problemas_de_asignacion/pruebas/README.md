@@ -6,6 +6,8 @@ python pruebas/estrategias/rendimiento.py       # aparte, unos 40 min; usa lo qu
 python pruebas/estrategias/comparar_goloso.py   # aparte; resume las corridas de salida/ del goloso
 ```
 
+Las de `exportacion/`, a diferencia de las demás, no son herméticas: leen las 8 corridas reales más recientes de `salida/saul/python/corridas/`, así que `correr.lisp` falla si esa carpeta tiene menos de 8.
+
 ## Qué comprueba cada archivo
 
 | Archivo | Comprueba |
@@ -27,6 +29,9 @@ python pruebas/estrategias/comparar_goloso.py   # aparte; resume las corridas de
 | `orquestacion/utiles.lisp` | Ayudantes: escribir archivos, listar lo generado, conducir sin imprimir. |
 | `orquestacion/pedido.lisp` | La línea de comandos, los archivos de `ejecuciones/` y sus errores, y que los de `ejecuciones/` son válidos. |
 | `orquestacion/conducir.lisp` | Que se genera solo lo pedido, los avisos, que `corridas/` sobrevive, que dos dominios no se mezclan, que un dominio roto no para a los demás y que se ejecuta con sus semillas y parámetros. |
+| `exportacion/utiles.lisp` | Ayudantes: las 8 corridas reales más recientes de `salida/saul/python/corridas/`, y Saúl preparado con ellas sin ejecutar ninguna estrategia. |
+| `exportacion/localizar.lisp` | Que `localizar()` no deja nada sin marcar, no marca nada falso y sus aportes cuadran con `evaluar()`, en esas 8 corridas de Saúl. |
+| `exportacion/xlsx.lisp` | El libro de esas 8 corridas: sus tres hojas, tantas filas en Horario como el horario y que los valores de Resumen son los del JSON. Que una corrida retocada se rechaza con código 1. Sin openpyxl se omite. |
 
 ## Datos
 

@@ -66,10 +66,15 @@
            #:operador
            #:emitir-estrategia #:emitir-operador #:argumentos-de #:operadores-de))
 
+(defpackage :exportacion
+  (:use :cl)
+  (:export #:copiar-exportador))
+
 (defpackage :orquestacion
   (:use :cl :dsl-ast)
   (:import-from :analisis #:construir-modelo #:modelo-avisos #:aviso-mensaje)
   (:import-from :emision #:emitir #:archivo-de #:destino #:python)
   (:import-from :estrategias #:emitir-estrategia #:estrategia #:estrategia-nombre #:argumentos-de)
+  (:import-from :exportacion #:copiar-exportador)
   (:export #:cargar-dominio #:cargar-flujo #:cargar-anotaciones #:exportar #:elegir
            #:pedido-de-argumentos #:pedido-de-archivo #:conducir))

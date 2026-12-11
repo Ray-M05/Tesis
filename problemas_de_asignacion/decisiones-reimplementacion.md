@@ -129,3 +129,16 @@ En una cota, si se incumple, vale `|q − umbral|`, más 1 si la condición de i
 | Qué es un archivo de `ejecuciones/` | Una lista de Lisp que se lee sin evaluar, con un solo dominio. No se mezcla con la línea de comandos. |
 | Qué se genera si no se nombra nada | Todo: todos los dominios, destinos y estrategias. |
 | Si un dominio falla | Se informa y se sigue con el resto. |
+
+## Exportación
+
+| En qué consistía | Decisión y motivo |
+|---|---|
+| Cómo se localiza cada incumplimiento | Evaluando la misma función de la restricción solo sobre las filas que comparten una casilla de `modelo.OCUPACIONES`, en vez de añadir testigos a la emisión. No toca ningún dominio ni la emisión, y es exacto donde hay casillas: lo comprueba la suma de los aportes contra `evaluar`. |
+| Qué pasa sin casillas, como un minimax | Se queda con el valor, sin localizar ninguna fila. |
+| Qué pasa si los aportes suman más que el valor | Se marca igual, con el estado «aportes solapados»: las filas son las correctas, solo el aporte de alguna casilla cuenta también lo que comparte con otra. Si suman menos, no se marca nada: «no cuadra». |
+| Dónde vive el exportador | `src/exportacion/`, una capa nueva, con `exportar_xlsx.py` escrito a mano: no depende del dominio, así que no hay nada que generar desde Lisp, y como `.py` se lee, se prueba y se depura directamente. `copiar-exportador` solo lo copia. |
+| Quién depende de openpyxl | Solo el exportador, como excepción del principio de no traer dependencias nuevas. Ni el Lisp, ni `modelo.py`, ni las estrategias la importan. |
+| Dónde queda el libro | `salida/<dominio>/exportacion/<corrida>.xlsx`, aparte de `python/corridas/`, que leen los programas. |
+| Qué exporta `--exportar` | Las corridas nuevas si hubo `--ejecutar`, o las que no tienen libro si no. Siempre se copia `exportar_xlsx.py`, aunque no se pida exportar. |
+| Qué pasa con una corrida que no corresponde al modelo | Se rechaza si `evaluar` no da sus `valores`, con el nombre de la corrida. |

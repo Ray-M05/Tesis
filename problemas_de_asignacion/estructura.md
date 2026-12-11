@@ -17,6 +17,7 @@ problemas_de_asignacion/
 │   ├── analisis/                    el modelo intermedio
 │   ├── emision/                     Python, LaTeX y Verbalizador
 │   ├── estrategias/                 los programas que buscan un horario
+│   ├── exportacion/                 el exportador a Excel, que no sabe nada del dominio
 │   └── orquestacion/                el pedido, la carga, la escritura y la ejecución
 ├── dominios/<dominio>/dominio.lisp  tv, tesis, docentes, seder, saul
 ├── dominios/saul/verbalizador.lisp  predicados de Saúl
@@ -26,12 +27,14 @@ problemas_de_asignacion/
 │   ├── dsl/                         la migración de los dominios
 │   ├── emision/                     completitud y comparación con el sistema viejo
 │   ├── estrategias/                 pruebas de las estrategias y rendimiento.py
+│   ├── exportacion/                 pruebas de localizar() y del libro, con Saúl
 │   ├── orquestacion/                pruebas del pedido y de conducir
 │   ├── referencia/                  dominios y valores del sistema viejo
 │   └── factibles/                   horarios sin incumplimientos duros
 └── salida/<dominio>/                avisos.txt; python/ con modelo.py, genetico.py,
-                                     busqueda_local.py, goloso.py y corridas/;
-                                     matematica/modelo.tex; verbalizador/descripcion.md
+                                     busqueda_local.py, goloso.py, reparacion_tabu.py,
+                                     exportar_xlsx.py y corridas/; matematica/modelo.tex;
+                                     verbalizador/descripcion.md; exportacion/<corrida>.xlsx
 ```
 
 
@@ -120,17 +123,26 @@ Cada estrategia escribe un programa de Python que importa `modelo.py` y no sabe 
 | `busqueda-local/python.lisp` | La clase `busqueda-local`, su operador `mejor-opcion-de-fila` y su bucle. |
 | `goloso/python.lisp` | La clase `goloso` y su pasada: cada fila a la celda de menor daño, con el desempate entre las empatadas. |
 
+## Exportación: `src/exportacion/`
+
+El libro de Excel de una corrida no se genera desde el dominio: se calcula sobre la solución final, con las mismas funciones de `modelo.py` que ya calculan los valores. Por eso esta capa no tiene nada propio de un dominio.
+
+| Archivo | Qué hace |
+|---|---|
+| `exportacion.lisp` | `copiar-exportador` copia `exportar_xlsx.py` tal cual, con `uiop:copy-file`, junto a `modelo.py`. |
+| `exportar_xlsx.py` | El exportador, escrito a mano. `localizar(horario)` agrupa las filas por las casillas de `modelo.OCUPACIONES` y evalúa cada grupo con la misma función de la restricción: lo que da más de 0 es un incumplimiento exacto, con sus filas y su aporte. Sin casillas (un minimax) o siendo una constante, solo da el valor. `columnas(horario)` aplana los campos de una fila, parando en el primero cuyo texto no es el de su primer campo, salvo que ese campo sea a su vez una entidad (una envoltura transparente, como `Sesion` en Saúl). `escribir_libro` escribe Resumen, Horario (coloreada según los incumplimientos) e Incumplimientos. Rechaza una corrida cuyos `valores` no den lo que calcula `evaluar`. |
+
 ## Orquestación: `src/orquestacion/`
 
-Un pedido nombra dominios, destinos, estrategias con sus parámetros, semillas y si se ejecuta. Lo que no nombra va entero. El flujo es: `generar.lisp` → `pedido-de-argumentos` o `pedido-de-archivo` → `conducir` → `resolver` → por cada dominio, `generar-dominio`: cargar, avisos, `exportar` y, si se pide, `ejecutar`.
+Un pedido nombra dominios, destinos, estrategias con sus parámetros, semillas, si se ejecuta y si se exporta. Lo que no nombra va entero. El flujo es: `generar.lisp` → `pedido-de-argumentos` o `pedido-de-archivo` → `conducir` → `resolver` → por cada dominio, `generar-dominio`: cargar, avisos, `exportar` y, si se pide, `ejecutar` y `exportar-corridas`.
 
 | Archivo | Qué hace |
 |---|---|
 | `cargar.lisp` | `cargar-flujo` crea el paquete `DOMINIO-<NOMBRE>`, carga el dominio con registros nuevos y devuelve su problema, o lo rechaza si no tiene. `cargar-dominio` hace lo mismo desde un archivo en UTF-8 y toma el nombre de la carpeta. `cargar-anotaciones` lee las del verbalizador. |
 | `elegir.lisp` | `clases-hoja` saca las opciones de las clases que existen; `elegir` convierte nombres en clases, o devuelve todas, y rechaza un nombre que no existe con la lista de los que hay. No hay tablas escritas a mano. |
-| `exportar.lisp` | `exportar` escribe cada destino pedido en `<carpeta>/<destino>/<archivo-de>` y los programas de las estrategias en `python/`, que se escribe siempre que haya estrategias. Los programas llevan los valores por defecto de sus clases. |
+| `exportar.lisp` | `exportar` escribe cada destino pedido en `<carpeta>/<destino>/<archivo-de>` y los programas de las estrategias en `python/`, que se escribe siempre que haya estrategias; ahí mismo copia `exportar_xlsx.py` con `copiar-exportador`. Los programas llevan los valores por defecto de sus clases. |
 | `pedido.lisp` | Convierte la línea de comandos o un archivo de `ejecuciones/` en un pedido. El archivo se lee sin evaluar, en un paquete aparte, y tiene un solo dominio. `--archivo` no se mezcla con otras opciones. |
-| `conducir.lisp` | `resolver` pasa los nombres a clases y revisa los parámetros contra `argumentos-de`. `conducir` recorre los dominios: carga, imprime los avisos y los escribe en `avisos.txt`, exporta y, si se pide, ejecuta cada estrategia con cada semilla, una tras otra, con la 0 si no hay ninguna. Un dominio o una corrida que falla se informa y se sigue; devuelve nil si algo falló. |
+| `conducir.lisp` | `resolver` pasa los nombres a clases y revisa los parámetros contra `argumentos-de`. `lanzar` ejecuta un programa de Python en una carpeta; `ejecutar` lo usa para una estrategia y `exportar-corridas` para `exportar_xlsx.py`, con las corridas nuevas si hubo `--ejecutar`, o sin nombrar ninguna (busca las que faltan) si no. `conducir` recorre los dominios: carga, imprime los avisos y los escribe en `avisos.txt`, exporta y, si se pide, ejecuta cada estrategia con cada semilla y exporta. Un dominio, una corrida o la exportación que falla se informa y se sigue; devuelve nil si algo falló. |
 
 ## Dominios: `dominios/`
 

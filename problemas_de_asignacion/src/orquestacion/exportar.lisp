@@ -16,7 +16,7 @@
                                      (estrategias (mapcar #'make-instance
                                                           (elegir nil 'estrategia "la estrategia")))
                                      anotaciones)
-  "Escribe una subcarpeta por destino y, en la de python, que siempre va si hay ESTRATEGIAS, un programa por estrategia."
+  "Escribe una subcarpeta por destino y, en la de python, que siempre va si hay ESTRATEGIAS, un programa por estrategia y el exportador."
   (flet ((crear (clase)
            (make-instance clase :modelo modelo :predicados (getf anotaciones :predicados)
                                 :allow-other-keys t)))
@@ -26,4 +26,6 @@
                   (lambda (flujo) (emitir destino flujo)))))
     (dolist (estrategia estrategias)
       (escribir (format nil "~a.py" (estrategia-nombre estrategia)) (carpeta-de 'python carpeta)
-                (lambda (flujo) (emitir-estrategia estrategia (crear 'python) flujo))))))
+                (lambda (flujo) (emitir-estrategia estrategia (crear 'python) flujo))))
+    (when (or estrategias (member 'python destinos))
+      (copiar-exportador (carpeta-de 'python carpeta)))))
