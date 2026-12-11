@@ -1,0 +1,701 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\usepackage[spanish,es-noshorthands,es-nodecimaldot,es-tabla]{babel}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{etoolbox}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{fondo}{gray}{0.96}
+\definecolor{comentario}{RGB}{150,95,20}
+\definecolor{cadena}{RGB}{40,120,40}
+
+\lstdefinelanguage{dsl}{morecomment=[l]{;}, morestring=[b]", sensitive=false}
+\lstdefinelanguage{consola}{morecomment=[l]{\#}}
+\lstset{
+  basicstyle=\ttfamily\small,
+  columns=fullflexible,
+  keepspaces=true,
+  upquote=true,
+  backgroundcolor=\color{fondo},
+  xleftmargin=0.6em,
+  xrightmargin=0.6em,
+  framexleftmargin=0.6em,
+  framexrightmargin=0.6em,
+  framextopmargin=0.3em,
+  framexbottommargin=0.3em,
+  frame=single,
+  rulecolor=\color{fondo},
+  aboveskip=0.8em,
+  belowskip=0.8em,
+  breaklines=true,
+  showstringspaces=false,
+  commentstyle=\color{comentario},
+  stringstyle=\color{cadena},
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1 {ñ}{{\~n}}1
+}
+
+\newcommand{\cod}[1]{\texttt{#1}}
+\newcommand{\captura}[1]{\begin{center}{\setlength{\fboxsep}{0pt}\fcolorbox{gray!60}{white}{\includegraphics[scale=0.42]{capturas/#1.png}}}\end{center}}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\setlist{itemsep=0.2em, topsep=0.3em}
+\setcounter{tocdepth}{1}
+\makeatletter
+\patchcmd{\l@section}{1.5em}{2.2em}{}{}
+\makeatother
+\renewcommand{\arraystretch}{1.15}
+\sloppy
+
+\begin{document}
+
+\begin{center}
+{\LARGE Tutorial: de un problema nuevo a un libro de Excel}\\[0.6em]
+{\large Describir, resolver y exportar un problema de asignación con \cod{problemas\_de\_asignacion}}\\[1.2em]
+diciembre de 2026
+\end{center}
+
+\tableofcontents
+
+\section{Antes de empezar}
+
+Este tutorial enseña a usar el sistema de principio a fin: escribir en un editor de texto un problema nuevo, generar con Lisp los programas que lo resuelven, elegir una estrategia de búsqueda, ejecutarla y abrir la solución en un libro de Excel con lo que incumple marcado.
+
+El sistema separa el qué del cómo. En un archivo Lisp se describe el problema: qué cosas hay, qué se decide, qué reglas se tienen que cumplir y con qué datos. El sistema comprueba esa descripción y escribe un programa de Python por estrategia, más el exportador a Excel. No hace falta escribir nada de Python.
+
+El ejemplo que se construye a lo largo del tutorial es el calendario de exámenes finales de una facultad: nueve exámenes de tres grupos que hay que repartir en tres días y tres aulas.
+
+Los dos archivos del tutorial están en la carpeta \cod{tutorial/}, junto a este PDF, y también completos en el apéndice: \cod{examenes/dominio.lisp}, el problema, y \cod{examenes.lisp}, un pedido guardado. Se probaron el 9 de diciembre de 2026 con SBCL 2.6.8, Python 3.12 y openpyxl 3.1.5 en Windows 11. Las salidas que aparecen aquí son las de esa prueba.
+
+\subsection*{Lo que hace falta}
+
+\begin{itemize}
+\item SBCL (Steel Bank Common Lisp). En Windows, el instalador \cod{.msi} x86-64 de \url{https://www.sbcl.org/platform-table.html}, no el de arm64. En macOS, \cod{brew install sbcl}. En Debian o Ubuntu, \cod{sudo apt-get install sbcl}. No hace falta Quicklisp.
+\item Python 3.10 o superior, con la biblioteca openpyxl. En Windows, al instalar Python hay que marcar ``Add Python to PATH''. El sistema llama al programa \cod{python}; en Linux, si solo existe \cod{python3}, se instala el paquete \cod{python-is-python3}.
+\item La carpeta \cod{problemas\_de\_asignacion/} del repositorio, en cualquier sitio.
+\end{itemize}
+
+Para instalar openpyxl y comprobar que todo responde:
+
+\begin{lstlisting}[language=consola]
+pip install openpyxl
+sbcl --version
+python --version
+python -c "import openpyxl"
+\end{lstlisting}
+
+\subsection*{Dónde va cada cosa}
+
+\begin{lstlisting}
+problemas_de_asignacion/
+|-- generar.lisp     la única entrada: genera y, si se pide, ejecuta y exporta
+|-- dominios/        un problema por carpeta: dominios/<nombre>/dominio.lisp
+|-- ejecuciones/     pedidos guardados para repetirlos
+|-- salida/          lo generado, una carpeta por dominio
+|-- src/             el sistema; no hace falta tocarlo
+`-- tutorial/        este PDF y sus archivos
+\end{lstlisting}
+
+Todos los comandos se escriben en una terminal abierta en \cod{problemas\_de\_asignacion/}, salvo que se diga otra cosa. En Windows sirve PowerShell: en el Explorador de archivos, dentro de esa carpeta, se escribe \cod{powershell} en la barra de direcciones y se pulsa Intro.
+
+\section{El problema en palabras}
+
+Antes de escribir código conviene contar el problema con palabras, para saber qué es cada cosa.
+
+Una facultad tiene que fijar sus exámenes finales. Hay tres grupos (C11, C12 y C21), cuatro profesores y nueve exámenes, tres por grupo. Los exámenes se pueden hacer el lunes, el miércoles o el viernes, en el Aula 1, el Aula 2 o el Salón de actos. Para cada examen hay que decidir qué día y en qué aula se hace, con estas reglas:
+
+\begin{enumerate}
+\item Un grupo no puede tener dos exámenes el mismo día.
+\item Un aula no puede tener dos exámenes el mismo día.
+\item El grupo tiene que caber en el aula.
+\item Sería bueno que ningún profesor tenga más de un examen el mismo día.
+\end{enumerate}
+
+Las tres primeras son obligatorias, y se llaman duras: un calendario que incumple alguna no sirve. La cuarta es una preferencia, y se llama blanda: se cumple en lo posible.
+
+Cada parte del problema tiene su forma en el lenguaje:
+
+\begin{center}
+\begin{tabular}{>{\raggedright\arraybackslash}p{7.2cm}>{\raggedright\arraybackslash}p{7.2cm}}
+\toprule
+En palabras & En el lenguaje \\
+\midrule
+Las cosas que hay: días, aulas, grupos, profesores y exámenes & \cod{def-entidad}, y cada dato con \cod{def-dia}, \cod{def-aula}... \\
+Lo que se decide: el día y el aula de cada examen & \cod{def-comb} \\
+Lo que se cuenta: exámenes de un grupo el mismo día, por ejemplo & \cod{def-consulta} \\
+Las reglas & \cod{def-nppq} para las duras y \cod{def-sbqp} para la blanda, entre otras \\
+El problema completo & \cod{def-problema} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Crear el archivo del dominio}
+
+Un problema se llama dominio. Cada dominio vive en su propia carpeta dentro de \cod{dominios/}, en un archivo que se llama siempre \cod{dominio.lisp}. El nombre de la carpeta es el nombre del dominio en los comandos.
+
+\begin{enumerate}
+\item Crear la carpeta \cod{dominios/examenes/}.
+\item Abrir un editor de texto (el Bloc de notas, Notepad++, VS Code o cualquier otro) y crear dentro de esa carpeta el archivo \cod{dominio.lisp}.
+\item Guardarlo en UTF-8. En el Bloc de notas: Guardar como, Codificación: UTF-8, no ``UTF-8 con BOM''.
+\end{enumerate}
+
+El archivo solo describe el problema: no carga nada, no declara paquete y no llama a ningún generador. Las secciones \ref{sec:entidades} a \ref{sec:problema} lo escriben en orden, de arriba abajo. Las líneas que empiezan por \cod{;} son comentarios.
+
+\section{Las entidades: qué cosas hay}\label{sec:entidades}
+
+\begin{lstlisting}[language=dsl]
+(def-mixin tiene-nombre ()
+  (nombre))
+
+(def-entidad dia (tiene-nombre))
+(def-entidad aula (tiene-nombre) (capacidad))
+(def-entidad grupo (tiene-nombre) (estudiantes))
+(def-entidad profesor (tiene-nombre))
+(def-entidad examen (tiene-nombre) (grupo profesor))
+\end{lstlisting}
+
+\begin{itemize}
+\item \cod{def-entidad} declara un tipo de cosa: su nombre, de qué mixins hereda y sus atributos. \cod{(def-entidad aula (tiene-nombre) (capacidad))} se lee: un aula tiene un nombre, que hereda, y una capacidad.
+\item \cod{def-mixin} agrupa atributos que comparten varias entidades. Aquí todas tienen nombre, y en vez de declararlo cinco veces se declara una.
+\item Un atributo puede guardar un texto, un número u otra entidad: el grupo de un examen es uno de los grupos, y su profesor, uno de los profesores.
+\item Cada \cod{def-entidad} crea la orden con la que se escriben sus datos: \cod{def-dia}, \cod{def-aula}, \cod{def-grupo}, \cod{def-profesor} y \cod{def-examen}. Se usan en la sección \ref{sec:datos}.
+\end{itemize}
+
+\section{La combinación: qué se decide}
+
+\begin{lstlisting}[language=dsl]
+(def-comb convocatoria (examen dia aula))
+\end{lstlisting}
+
+Una convocatoria es una fila del calendario: un examen con el día y el aula que le tocan. El primer componente es la identidad: hay exactamente una fila por examen, y eso no cambia. Los demás son las variables, lo que la búsqueda elige para cada fila. La combinación no tiene datos propios: sus filas las produce la búsqueda.
+
+\section{Las reglas: consultas y restricciones}
+
+Cada regla se escribe en dos pasos. Una consulta cuenta algo sobre el calendario, y una restricción dice qué valor de esa cuenta no se acepta.
+
+\subsection{Una regla dura que compara parejas de filas}
+
+\begin{lstlisting}[language=dsl]
+;; Un grupo no puede tener dos examenes el mismo dia.
+(def-consulta examenes-del-grupo-el-mismo-dia ()
+  :pares (c1 c2) convocatoria
+  :comprueba
+  (op-y (op-igual    (grupo (examen c1)) (grupo (examen c2)))
+        (op-igual    (dia c1) (dia c2))
+        (op-distinto (examen c1) (examen c2)))
+  :operacion (suma 1))
+
+(def-nppq restriccion-un-examen-por-grupo-y-dia
+  (op-mayor (examenes-del-grupo-el-mismo-dia) 0))
+\end{lstlisting}
+
+\begin{itemize}
+\item \cod{:pares (c1 c2) convocatoria} recorre cada pareja de filas una sola vez.
+\item \cod{:comprueba} es la condición que tiene que cumplir la pareja para contar. \cod{(grupo (examen c1))} se lee ``el grupo del examen de \cod{c1}''.
+\item \cod{:operacion (suma 1)} suma uno por cada pareja que la cumple.
+\item \cod{def-nppq}, ``no puede pasar que'', es una restricción dura. Aquí no puede pasar que la cuenta sea mayor que 0. Su valor es la cuenta misma: dos choques valen 2.
+\end{itemize}
+
+La regla de las aulas es igual, cambiando el grupo por el aula:
+
+\begin{lstlisting}[language=dsl]
+(def-consulta aulas-ocupadas-dos-veces ()
+  :pares (c1 c2) convocatoria
+  :comprueba
+  (op-y (op-igual    (aula c1) (aula c2))
+        (op-igual    (dia c1) (dia c2))
+        (op-distinto (examen c1) (examen c2)))
+  :operacion (suma 1))
+
+(def-nppq restriccion-un-examen-por-aula-y-dia
+  (op-mayor (aulas-ocupadas-dos-veces) 0))
+\end{lstlisting}
+
+\subsection{Una regla dura que mira cada fila}
+
+\begin{lstlisting}[language=dsl]
+(def-consulta grupos-que-no-caben ()
+  :itera-sobre (c convocatoria)
+  :comprueba
+  (op-mayor (estudiantes (grupo (examen c))) (capacidad (aula c)))
+  :operacion (suma 1))
+
+(def-nppq restriccion-el-grupo-cabe
+  (op-mayor (grupos-que-no-caben) 0))
+\end{lstlisting}
+
+\cod{:itera-sobre (c convocatoria)} recorre las filas de una en una. Cuenta cada fila en la que el grupo tiene más estudiantes que capacidad el aula.
+
+\subsection{Una regla blanda con parámetros}
+
+\begin{lstlisting}[language=dsl]
+(def-consulta examenes-del-profesor-en-el-dia (p d)
+  :itera-sobre (c convocatoria)
+  :comprueba
+  (op-y (op-igual (profesor (examen c)) p)
+        (op-igual (dia c) d))
+  :operacion (suma 1))
+
+(def-sbqp restriccion-un-examen-por-profesor-y-dia
+  (op-menor-igual (examenes-del-profesor-en-el-dia p d) 1)
+  :para (p profesor) (d dia))
+\end{lstlisting}
+
+\begin{itemize}
+\item La consulta recibe dos parámetros, un profesor \cod{p} y un día \cod{d}, y cuenta las filas de ese profesor ese día.
+\item \cod{def-sbqp}, ``sería bueno que'', es una restricción blanda. \cod{:para (p profesor) (d dia)} la comprueba para cada profesor y cada día. Su valor es lo que se pasa del límite: un profesor con dos exámenes el mismo día suma 1.
+\item Una blanda admite además \cod{:peso}, un número que multiplica su valor y que vale 1 si no se pone. Sirve para que unas preferencias cuenten más que otras.
+\end{itemize}
+
+\subsection{Las seis formas de una restricción}
+
+\begin{center}
+\begin{tabular}{llp{9cm}}
+\toprule
+Forma & Tipo & Qué dice \\
+\midrule
+\cod{def-nppq} & dura & No puede pasar que se cumpla la condición \\
+\cod{def-tqpq} & dura & Tiene que pasar que se cumpla la condición \\
+\cod{def-ndpq} & blanda & No debería pasar que se cumpla la condición \\
+\cod{def-sbqp} & blanda & Sería bueno que se cumpla la condición \\
+\cod{def-minimizar} & blanda & Hacer lo más pequeño posible el mayor valor de una consulta sobre \cod{:para} \\
+\cod{def-maximizar} & blanda & Hacer lo más grande posible el menor valor de una consulta sobre \cod{:para} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Las duras admiten \cod{:para}; las blandas, \cod{:para} y \cod{:peso}; \cod{def-minimizar} y \cod{def-maximizar} necesitan \cod{:para}. Por ejemplo, el dominio \cod{tesis} reparte el esfuerzo de los profesores así:
+
+\begin{lstlisting}[language=dsl]
+(def-minimizar restriccion-minimizar-carga-maxima
+  (dias-asistidos p)
+  :para (p profesor))
+\end{lstlisting}
+
+Una consulta termina en \cod{(suma 1)}, que cuenta las coincidencias, o en \cod{(contar-distintos X)}, que cuenta cuántos valores distintos toma \cod{X}, como los días distintos en que viene un profesor. Las condiciones se escriben con los operadores de la sección \ref{sec:resumen}. Una condición que se repite en varias consultas se puede nombrar una vez con \cod{def-condicion}; el dominio \cod{tesis} lo hace con \cod{profesor-en-tribunal}.
+
+\section{Los datos}\label{sec:datos}
+
+\begin{lstlisting}[language=dsl]
+;; -- Dias --
+(def-dia lunes     "Lunes")
+(def-dia miercoles "Miercoles")
+(def-dia viernes   "Viernes")
+
+;; -- Aulas (nombre capacidad) --
+(def-aula aula-1 "Aula 1"         30)
+(def-aula aula-2 "Aula 2"         30)
+(def-aula salon  "Salon de actos" 60)
+
+;; -- Grupos (nombre estudiantes) --
+(def-grupo c11 "C11" 25)
+(def-grupo c12 "C12" 28)
+(def-grupo c21 "C21" 45)
+
+;; -- Profesores --
+(def-profesor rosa  "Rosa Perez")
+(def-profesor julio "Julio Diaz")
+(def-profesor marta "Marta Gil")
+(def-profesor pedro "Pedro Ruiz")
+
+;; -- Examenes (nombre grupo profesor) --
+(def-examen ex-algebra-c11       "Algebra C11"         c11 rosa)
+(def-examen ex-analisis-c11      "Analisis C11"        c11 julio)
+(def-examen ex-programacion-c11  "Programacion C11"    c11 marta)
+(def-examen ex-algebra-c12       "Algebra C12"         c12 rosa)
+(def-examen ex-analisis-c12      "Analisis C12"        c12 julio)
+(def-examen ex-programacion-c12  "Programacion C12"    c12 pedro)
+(def-examen ex-lineal-c21        "Algebra lineal C21"  c21 rosa)
+(def-examen ex-probabilidad-c21  "Probabilidades C21"  c21 rosa)
+(def-examen ex-datos-c21         "Bases de datos C21"  c21 pedro)
+\end{lstlisting}
+
+\begin{itemize}
+\item Cada línea crea un dato con la orden de su entidad. Primero va un nombre interno (\cod{lunes}, \cod{aula-1}, \cod{rosa}), que es como se le menciona en el resto del archivo. Después van sus valores, en el orden de los atributos: primero los heredados del mixin y luego los propios.
+\item \cod{(def-examen ex-algebra-c11 "Algebra C11" c11 rosa)} es un examen llamado ``Algebra C11'', del grupo \cod{c11}, que pone Rosa.
+\item Los textos van entre comillas; los números y los nombres internos, sin ellas. Es más seguro escribir los textos sin tildes, porque algunas terminales de Windows las muestran mal.
+\end{itemize}
+
+Rosa pone cuatro exámenes y solo hay tres días, así que la regla 4 no se puede cumplir del todo: lo mejor posible es 0 duras y 1 blanda. Así se verá en el Excel cómo se marca una preferencia incumplida.
+
+\section{El problema}\label{sec:problema}
+
+\begin{lstlisting}[language=dsl]
+(def-problema problema-examenes
+  :combinacion convocatoria
+  :identidad examen
+  :variables (dia aula)
+  :restricciones (restriccion-un-examen-por-grupo-y-dia
+                  restriccion-un-examen-por-aula-y-dia
+                  restriccion-el-grupo-cabe
+                  restriccion-un-examen-por-profesor-y-dia))
+\end{lstlisting}
+
+Las cuatro claves son obligatorias. \cod{:identidad} y \cod{:variables} repiten los componentes de la combinación: el primero es la identidad y el resto, las variables. Solo cuentan las restricciones nombradas en \cod{:restricciones}. Un dominio tiene un solo \cod{def-problema}, y va al final, después de los datos.
+
+\section{Generar}
+
+Con el archivo guardado, desde \cod{problemas\_de\_asignacion/}:
+
+\begin{lstlisting}[language=consola]
+sbcl --script generar.lisp examenes
+\end{lstlisting}
+
+\begin{lstlisting}
+examenes: C:/Pro/tesis/problemas_de_asignacion/salida/examenes/
+\end{lstlisting}
+
+La primera vez tarda algo más, porque SBCL compila el sistema. El comando carga el dominio, lo comprueba y deja en \cod{salida/examenes/}:
+
+\begin{lstlisting}
+salida/examenes/
+|-- avisos.txt                lo dudoso que encontró al comprobar
+|-- python/
+|   |-- modelo.py             el problema como programa
+|   |-- goloso.py             un programa por estrategia
+|   |-- reparacion_tabu.py
+|   |-- busqueda_local.py
+|   |-- genetico.py
+|   `-- exportar_xlsx.py      el exportador a Excel
+|-- matematica/modelo.tex     el modelo matemático
+`-- verbalizador/descripcion.md   el problema contado en español
+\end{lstlisting}
+
+Para ver que el sistema entendió el problema como se quería, basta leer \cod{verbalizador/descripcion.md}, que lo cuenta en español. Un fragmento:
+
+\begin{lstlisting}
+## Qué se decide
+
+Cada fila del horario es una convocatoria. Se decide, para cada examen,
+qué día y qué aula le corresponden.
+...
+**Restricción un examen por grupo y día.** No puede haber dos
+convocatorias distintas del mismo grupo con el mismo día.
+\end{lstlisting}
+
+Si algo está mal escrito, no se genera nada de ese dominio y sale el motivo; la sección \ref{sec:errores} tiene los casos más comunes. Al volver a generar se sobrescribe lo generado, pero no se borran las soluciones ya guardadas.
+
+\subsection*{Desde la consola de Lisp}
+
+Lo mismo se puede hacer en una sesión interactiva de SBCL. Se abre con \cod{sbcl} en una terminal situada en \cod{problemas\_de\_asignacion/}, y se escribe:
+
+\begin{lstlisting}[language=dsl]
+(require :asdf)
+(asdf:load-asd (truename "problemas_de_asignacion.asd"))
+(asdf:load-system "problemas_de_asignacion")
+
+;; Carga y comprueba el dominio, sin generar nada
+(orquestacion:cargar-dominio "dominios/examenes/dominio.lisp")
+
+;; Genera, igual que en la terminal
+(orquestacion:conducir (orquestacion:pedido-de-argumentos '("examenes")))
+\end{lstlisting}
+
+\cod{cargar-dominio} devuelve \cod{\#<DSL-AST:PROBLEMA ...>} si el dominio está bien, y \cod{conducir} devuelve \cod{T} si todo terminó bien. La lista de \cod{pedido-de-argumentos} lleva las mismas palabras que la línea de comandos, así que todo lo que sigue vale también aquí. Después de corregir el dominio se repite la llamada, sin cerrar la sesión. \cod{(sb-ext:exit)} la cierra.
+
+\section{Resolver: las estrategias}\label{sec:estrategias}
+
+Generar escribe los programas, pero no los ejecuta. Para buscar una solución se añade \cod{-{}-ejecutar} y se nombra la estrategia:
+
+\begin{lstlisting}[language=consola]
+sbcl --script generar.lisp examenes --estrategias goloso --ejecutar
+\end{lstlisting}
+
+\begin{lstlisting}
+examenes: C:/Pro/tesis/problemas_de_asignacion/salida/examenes/
+python goloso.py --semilla 0
+duras 0, blandas 1, 0 filas forzadas
+C:\Pro\tesis\problemas_de_asignacion\salida\examenes\python\corridas\goloso-semilla-0-20261209-144345.json
+\end{lstlisting}
+
+La línea de resumen dice cuánto incumple la mejor solución encontrada: la suma de los valores de las duras y la de las blandas, ya multiplicadas por su peso. Cada ejecución se llama corrida, y se guarda en \cod{python/corridas/} como un JSON con la estrategia, sus argumentos, la solución y el valor de cada restricción.
+
+\subsection{Las cuatro estrategias}
+
+\begin{center}
+\begin{tabular}{>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{7.3cm}>{\raggedright\arraybackslash}p{4.2cm}}
+\toprule
+Estrategia & Qué hace & Parámetros principales \\
+\midrule
+\cod{goloso} & Construye el calendario en una sola pasada: coloca primero las filas con menos opciones, cada una en la celda que menos daño hace, y no vuelve atrás. Es la más rápida. & solo \cod{-{}-semilla} \\
+\cod{reparacion-tabu} & Construye con el goloso y después repara: mueve una fila en conflicto a su mejor celda y le prohíbe volver durante unos pasos. Primero las duras y luego las blandas, con varios arranques. & \cod{-{}-arranques}, \cod{-{}-tabu}, \cod{-{}-permuta} \\
+\cod{busqueda-local} & Parte de un calendario construido fila a fila y en cada paso da a una fila al azar su mejor opción. Para cuando lleva muchos pasos sin mejorar. & \cod{-{}-pasos}, \cod{-{}-estancamiento}, \cod{-{}-ruido}, \cod{-{}-tiempo} \\
+\cod{genetico} & Mantiene una población de calendarios que se cruzan y mutan durante generaciones. El mejor pasa siempre a la siguiente. & \cod{-{}-poblacion}, \cod{-{}-generaciones}, \cod{-{}-mutacion}, \cod{-{}-tiempo} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Todas tienen \cod{-{}-semilla}, que fija el azar: la misma semilla con los mismos argumentos da siempre la misma solución. Si no se nombra ninguna semilla, se usa la 0.
+
+\subsection{Cambiar de estrategia}
+
+Basta con cambiar el nombre que sigue a \cod{-{}-estrategias}. Se pueden nombrar varias estrategias y varias semillas, y se ejecuta cada estrategia con cada semilla, una tras otra. El comando va en una sola línea:
+
+\begin{lstlisting}[language=consola,breakatwhitespace=true]
+sbcl --script generar.lisp examenes --estrategias genetico busqueda-local reparacion-tabu --ejecutar --semillas 0 1
+\end{lstlisting}
+
+Sin \cod{-{}-estrategias} se generan las cuatro y, con \cod{-{}-ejecutar}, se ejecutan las cuatro. En este ejemplo dieron, en duras y blandas:
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Estrategia & Semilla 0 & Semilla 1 & Segundos por corrida \\
+\midrule
+\cod{goloso} & 0 / 1 & 0 / 1 & 0,0 \\
+\cod{reparacion-tabu} & 0 / 1 & 0 / 1 & 0,03 \\
+\cod{busqueda-local} & 0 / 3 & 0 / 1 & 0,5 \\
+\cod{genetico} & 0 / 1 & 0 / 1 & 2,0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Las cuatro cumplen las duras. La búsqueda local, con la semilla 0, se queda en 3 blandas: se detiene en un calendario que ya no mejora cambiando una sola fila. El genético hace sus 500 generaciones: sin \cod{-{}-tiempo}, solo para antes si llega a 0 duras y 0 blandas, y aquí eso es imposible.
+
+\subsection{Cambiar los parámetros}
+
+Los parámetros tienen valores por defecto. Para cambiarlos en una corrida hay dos formas. La primera es ejecutar el programa a mano, desde \cod{salida/examenes/python/}, donde la semilla es obligatoria:
+
+\begin{lstlisting}[language=consola]
+cd salida/examenes/python
+python genetico.py --semilla 0 --generaciones 100
+python busqueda_local.py --semilla 4 --tiempo 5
+python genetico.py --help
+\end{lstlisting}
+
+\cod{-{}-help} lista todos los argumentos con su valor por defecto. Qué hace cada uno está en \cod{ejecuciones/README.md}. La segunda forma es guardar el pedido en un archivo.
+
+\subsection{Guardar un pedido}
+
+Un pedido que se va a repetir se guarda en \cod{ejecuciones/}. Se crea \cod{ejecuciones/examenes.lisp} con el editor:
+
+\begin{lstlisting}[language=dsl]
+(:dominio "examenes"
+ :destinos (python)
+ :estrategias (goloso
+               (genetico :generaciones 100))
+ :semillas (0 1 2)
+ :ejecutar t
+ :exportar t)
+\end{lstlisting}
+
+Y se ejecuta con:
+
+\begin{lstlisting}[language=consola]
+sbcl --script generar.lisp --archivo ejecuciones/examenes.lisp
+\end{lstlisting}
+
+Las claves son las opciones de la línea de comandos, con \cod{:dominio} obligatorio y uno solo. Cada estrategia es su nombre, o una lista con su nombre y sus parámetros. Los parámetros solo valen con \cod{:ejecutar t}, porque se pasan al programa al ejecutarlo, y uno que no existe da un error antes de generar nada. \cod{-{}-archivo} va sola, sin otras opciones.
+
+\section{Exportar a Excel}\label{sec:excel}
+
+\cod{-{}-exportar} escribe, al terminar las corridas, un libro de Excel por cada corrida nueva:
+
+\begin{lstlisting}[language=consola]
+sbcl --script generar.lisp examenes --estrategias goloso --ejecutar --exportar
+\end{lstlisting}
+
+\begin{lstlisting}
+examenes: C:/Pro/tesis/problemas_de_asignacion/salida/examenes/
+python goloso.py --semilla 0
+duras 0, blandas 1, 0 filas forzadas
+C:\Pro\tesis\problemas_de_asignacion\salida\examenes\python\corridas\goloso-semilla-0-20261209-144345.json
+python exportar_xlsx.py
+C:\Pro\tesis\problemas_de_asignacion\salida\examenes\exportacion\goloso-semilla-0-20261209-144345.xlsx
+\end{lstlisting}
+
+Sin \cod{-{}-ejecutar}, \cod{-{}-exportar} exporta las corridas guardadas que todavía no tienen libro. También se puede exportar a mano:
+
+\begin{lstlisting}[language=consola]
+cd salida/examenes/python
+python exportar_xlsx.py                             # las corridas sin libro
+python exportar_xlsx.py corridas/<corrida>.json     # una en concreto
+\end{lstlisting}
+
+El libro queda en \cod{salida/examenes/exportacion/}, con el mismo nombre que su corrida, y tiene tres hojas. Las capturas que siguen son del libro de la corrida anterior abierto en Excel. En ellas las columnas están ensanchadas para que se lea todo: el libro sale con el ancho por defecto, y un doble clic en el borde derecho de la letra de una columna la ensancha.
+
+\subsection*{Resumen}
+
+Arriba, los datos de la corrida: estrategia, semilla, argumentos, duras, blandas y segundos, entre otros. Debajo, una fila por restricción, con su valor, su valor multiplicado por el peso y su estado:
+
+\captura{excel-resumen}
+
+Un valor mayor que 0 se pinta de rojo si la restricción es dura y de amarillo si es blanda. La columna estado dice si se pudo señalar qué filas incumplen: exacta quiere decir que sí, fila a fila. Sin casillas aparece en \cod{def-minimizar} y \cod{def-maximizar}, que miden el calendario entero: dan su valor, pero no marcan filas. Constante es una restricción que no depende de lo que se decide.
+
+\subsection*{Horario}
+
+Una fila por examen, con lo que se decidió y la columna incumple. Las columnas que decide la búsqueda, día y aula, llevan la cabecera en negrita. La fila entera se pinta de rojo si incumple alguna dura y de amarillo si solo incumple blandas:
+
+\captura{excel-horario}
+
+La hoja tiene filtros en la cabecera, así que se puede ver solo lo que incumple una restricción.
+
+\subsection*{Incumplimientos}
+
+Una fila por cada grupo de filas que incumple, con lo que aporta al valor y el lugar donde coinciden:
+
+\captura{excel-incumplimientos}
+
+Se lee así: Rosa tiene dos exámenes el viernes, los de número 1 y 8 en la hoja Horario. Es la única preferencia incumplida, y no se puede evitar.
+
+\subsection*{Pruébalo: un calendario imposible}
+
+Borra la línea \cod{(def-dia viernes "Viernes")}, vuelve a generar y ejecuta el goloso y la reparación tabú con \cod{-{}-exportar}. Con dos días no caben tres exámenes por grupo. La reparación tabú lo detecta antes de buscar y termina con \cod{parada por infactible}. El goloso deja 6 duras, y su libro pinta de rojo las filas que chocan y de amarillo las que solo incumplen la preferencia:
+
+\captura{excel-sin-viernes-horario}
+
+En Incumplimientos, cada choque sale con su casilla: los exámenes 1 y 2 de C11 el lunes, por ejemplo, o los tres de Rosa el mismo lunes, que aportan 2.
+
+\captura{excel-sin-viernes-incumplimientos}
+
+Después vuelve a poner la línea.
+
+Una corrida solo vale para el \cod{modelo.py} que la produjo. Si se cambia el dominio y se vuelve a generar, exportar una corrida anterior da este error, y hay que volver a ejecutar la estrategia:
+
+\begin{lstlisting}
+goloso-semilla-0-20261209-144345.json: no corresponde al modelo actual
+\end{lstlisting}
+
+\section{Las otras formas de exportar}\label{sec:destinos}
+
+Además del libro de Excel, el sistema exporta el problema de otras formas, que se llaman destinos. Se eligen con \cod{-{}-destinos}; si no se nombra ninguno, salen los tres:
+
+\begin{itemize}
+\item \cod{python} escribe \cod{python/modelo.py}: el problema como programa, con los datos, cada restricción y la función que evalúa un calendario. Lo usan las estrategias y el exportador.
+\item \cod{matematica} escribe \cod{matematica/modelo.tex}: el modelo matemático en LaTeX, con conjuntos, decisiones, objetivo y restricciones. Se incluye con \cod{\textbackslash input} en un documento que cargue \cod{amsmath}.
+\item \cod{verbalizador} escribe \cod{verbalizador/descripcion.md}: el problema contado en español.
+\end{itemize}
+
+Por ejemplo, para obtener solo el modelo matemático y la descripción:
+
+\begin{lstlisting}[language=consola]
+sbcl --script generar.lisp examenes --destinos matematica verbalizador
+\end{lstlisting}
+
+Las corridas de \cod{python/corridas/} son también una forma de exportar la solución: un JSON con el calendario en texto, el valor de cada restricción y las posiciones elegidas, para leerlo desde otro programa.
+
+\section{Cuando algo está mal}\label{sec:errores}
+
+El sistema revisa el dominio antes de generar nada. Si encuentra un error, escribe el motivo, no genera ese dominio y termina con código 1. Los nombres salen en mayúsculas, pero son los del archivo. Estos son errores típicos y lo que responde:
+
+Falta un valor en un dato, \cod{(def-examen ex-datos-c21 "Bases de datos C21" c21)}, sin el profesor:
+
+\begin{lstlisting}
+examenes: instancia EX-DATOS-C21 de EXAMEN: recibe 2 argumentos y se esperaban 3
+\end{lstlisting}
+
+Una restricción mal escrita en \cod{def-problema}:
+
+\begin{lstlisting}
+examenes: problema PROBLEMA-EXAMENES: la restricción RESTRICCION-EL-GRUPO-QUEPA no existe
+\end{lstlisting}
+
+Un atributo que la entidad no tiene, \cod{(capacidad (grupo (examen c)))}:
+
+\begin{lstlisting}
+examenes: consulta GRUPOS-QUE-NO-CABEN: CAPACIDAD no es un slot de GRUPO
+\end{lstlisting}
+
+Una comparación sin sentido, \cod{(op-igual (dia c) (aula c))}:
+
+\begin{lstlisting}
+examenes: consulta EXAMENES-DEL-PROFESOR-EN-EL-DIA: OP-IGUAL compara DIA con AULA
+\end{lstlisting}
+
+Un nombre mal escrito en la línea de comandos o en un pedido:
+
+\begin{lstlisting}
+no existe la estrategia goloza. Hay: busqueda-local, genetico, goloso, reparacion-tabu
+exmenes: no existe C:/Pro/tesis/problemas_de_asignacion/dominios/exmenes/dominio.lisp
+genetico no tiene el parámetro :generacion. Los que tiene: inicio, penalizacion, tiempo, torneo, radio, intercambio, poblacion, generaciones, cruce, mutacion
+\end{lstlisting}
+
+Si se generan varios dominios a la vez y uno falla, se informa y se sigue con los demás.
+
+\section{Resumen}\label{sec:resumen}
+
+\begin{lstlisting}[language=dsl]
+;; dominios/NOMBRE/dominio.lisp
+(def-mixin M () (atributo ...))
+(def-entidad E (M ...) (atributo ...))
+(def-comb C (IDENTIDAD VARIABLE ...))
+
+(def-condicion COND (x y) CONDICION)                      ; opcional
+(def-consulta Q (parametro ...)
+  :itera-sobre (x E) ...          ; o  :pares (x1 x2) C
+  :comprueba CONDICION
+  :operacion (suma 1))            ; o  (contar-distintos EXPRESION)
+
+(def-nppq R1 (op-mayor (Q) 0))                            ; dura
+(def-sbqp R2 (op-menor-igual (Q2 p) 1) :para (p E) :peso 2) ; blanda
+
+(def-E nombre-interno valor ...)                          ; un dato
+
+(def-problema P
+  :combinacion C :identidad IDENTIDAD :variables (VARIABLE ...)
+  :restricciones (R1 R2))
+\end{lstlisting}
+
+\begin{center}
+\begin{tabular}{>{\raggedright\arraybackslash}p{9.2cm}>{\raggedright\arraybackslash}p{5.4cm}}
+\toprule
+Para escribir condiciones & Qué hacen \\
+\midrule
+\cod{(atributo x)}, \cod{(grupo (examen c))} & Leer un atributo, también encadenado \\
+\cod{op-y}, \cod{op-o}, \cod{op-no} & Y, o, no \\
+\cod{op-igual}, \cod{op-distinto} & Igual, distinto \\
+\cod{op-mayor}, \cod{op-menor}, \cod{op-mayor-igual}, \cod{op-menor-igual} & Comparar números \\
+\cod{op-suma}, \cod{op-resta}, \cod{op-multiplicacion}, \cod{op-division} & Aritmética sobre los datos \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{lstlisting}[language=consola]
+sbcl --script generar.lisp NOMBRE                                         # generar
+sbcl --script generar.lisp NOMBRE --estrategias goloso --ejecutar --exportar
+sbcl --script generar.lisp NOMBRE --estrategias genetico --ejecutar --semillas 0 1 2
+sbcl --script generar.lisp NOMBRE --destinos matematica verbalizador
+sbcl --script generar.lisp --archivo ejecuciones/PEDIDO.lisp
+cd salida/NOMBRE/python
+python goloso.py --semilla 0
+python exportar_xlsx.py
+\end{lstlisting}
+
+\subsection*{Para seguir}
+
+Los cinco dominios de \cod{dominios/} son el mejor material para copiar, de menos a más:
+
+\begin{enumerate}
+\item \cod{tv}: una parrilla de televisión, con una relación entre bloques consecutivos y un \cod{def-minimizar}.
+\item \cod{tesis}: defensas de tesis, con \cod{def-condicion} y \cod{contar-distintos}.
+\item \cod{seder}: clases de educación física, con capacidades, turnos no disponibles y dos objetivos de equilibrio.
+\item \cod{docentes}: el horario de un año universitario, con colisiones de profesor, aula y grupo.
+\item \cod{saul}: un preuniversitario real, con once restricciones, \cod{def-tqpq}, \cod{def-ndpq} y \cod{def-sbqp}.
+\end{enumerate}
+
+Todos los argumentos de las estrategias, con su valor por defecto, y los campos de una corrida están en \cod{ejecuciones/README.md}.
+
+\appendix
+
+\section{Los archivos completos}
+
+Son los mismos de la carpeta \cod{tutorial/}. Para usarlos sin escribirlos, se copia \cod{tutorial/examenes/} a \cod{dominios/examenes/} y \cod{tutorial/examenes.lisp} a \cod{ejecuciones/examenes.lisp}.
+
+\subsection*{\cod{dominios/examenes/dominio.lisp}}
+
+\lstinputlisting[language=dsl]{examenes/dominio.lisp}
+
+\subsection*{\cod{ejecuciones/examenes.lisp}}
+
+\lstinputlisting[language=dsl]{examenes.lisp}
+
+\end{document}
